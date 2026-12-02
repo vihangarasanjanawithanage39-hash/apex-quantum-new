@@ -14,6 +14,8 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write   # needed to create the Release that carries the APK
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -61,9 +63,10 @@ jobs:
           gradle assembleDebug --no-daemon
           cp app/build/outputs/apk/debug/app-debug.apk "$GITHUB_WORKSPACE/APEX-Quantum-v9.6.1.apk"
 
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
+      - name: Publish APK as a Release download
+        uses: softprops/action-gh-release@v2
         with:
-          name: APEX-Quantum-v9.6.1
-          path: APEX-Quantum-v9.6.1.apk
-          retention-days: 30
+          tag_name: "apk-v9.6.1-${{ github.run_number }}"
+          name: "APEX Quantum v9.6.1 (build ${{ github.run_number }})"
+          body: "Direct APK download. Open this page on your phone and tap APEX-Quantum-v9.6.1.apk."
+          files: APEX-Quantum-v9.6.1.apk
