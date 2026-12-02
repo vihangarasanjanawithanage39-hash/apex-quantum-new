@@ -1,0 +1,127 @@
+name: Deploy Web + Build Auto-Updating Android APK
+
+on:
+  push:
+    branches: ["main"]
+  workflow_dispatch:
+    inputs:
+      bundled:
+        description: "Play Store build: bundle the app inside the APK (no remote code / no OTA)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "apex-deploy-build"
+  cancel-in-progress: false
+
+jobs:
+  deploy-pages:
+    name: 1. Deploy Live Auto-Update Host (GitHub Pages)
+    continue-on-error: true
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Prepare web publish folder
+        run: |
+          mkdir -p _site
+          cp index.html manifest.json sw.js version.json icon.svg icon-192.png icon-512.png _site/
+          sh scripts/vendor.sh _site
+
+      - name: Setup GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: '_site'
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
+
+  build-android-apk:
+    name: 2. Build Android APK Directly (No PWABuilder)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify indicators & engine (fails the build on regression)
+        run: node tools/verify-indicators.js
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Gradle 8.7
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Embed offline fallback & icons
+        run: |
+          mkdir -p android/app/src/main/assets
+          cp index.html android/app/src/main/assets/index.html
+          sh scripts/vendor.sh android/app/src/main/assets
+          cp icon-192.png android/app/src/main/res/mipmap-xhdpi/ic_launcher.png
+          cp icon-512.png android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
+
+      - name: Compile Installable Android APK
+        working-directory: android
+        env:
+          APEX_APP_URL: ${{ inputs.bundled && '' || format('https://{0}.github.io/{1}/', github.repository_owner, github.event.repository.name) }}
+          APEX_VERSION_NAME: "9.6.${{ github.run_number }}"
+          APEX_VERSION_CODE: "${{ github.run_number }}"
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            export KEYSTORE_PATH="$RUNNER_TEMP/release.jks"
+            gradle assembleRelease bundleRelease --no-daemon
+            cp app/build/outputs/apk/release/app-release.apk ../app-out.apk
+            cp app/build/outputs/bundle/release/app-release.aab ../APEX-Quantum.aab
+          else
+            gradle assembleDebug --no-daemon   # test build; add keystore secrets for release
+            cp app/build/outputs/apk/debug/app-debug.apk ../app-out.apk
+          fi
+
+      - name: Rename APK
+        run: |
+          cp app-out.apk APEX-Quantum-v9-AutoUpdate.apk
+
+      - name: Upload APK as Workflow Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: APEX-Quantum-v9-APK
+          path: |
+            APEX-Quantum-v9-AutoUpdate.apk
+            APEX-Quantum.aab
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Publish APK to GitHub Releases
+        continue-on-error: true
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: "v9.6.${{ github.run_number }}"
+          name: "APEX Quantum v9.6.${{ github.run_number }} (Auto-Updating APK)"
+          body: |
+            🚀 **APEX QUANTUM v9.6** Direct Android APK!
+            - පහතින් `APEX-Quantum-v9-AutoUpdate.apk` බාගත කර ෆෝන් එකට Install කරගන්න.
+            - මින් ඉදිරියට GitHub වල `index.html` Update කළ සැණින් ඇප් එක ස්වයංක්‍රීයවම Update වේ!
+          files: APEX-Quantum-v9-AutoUpdate.apk
