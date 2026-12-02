@@ -1,0 +1,5 @@
+{
+  "version": "9.6.0",
+  "buildDate": "2026-12-01",
+  "notes": "v9.6: closed-candle signals, correlated-factor caps, cost-aware backtest, risk gate, native notifications, hardened WebView"
+}

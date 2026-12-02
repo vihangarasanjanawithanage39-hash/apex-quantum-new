@@ -1,0 +1,47 @@
+plugins {
+    id 'com.android.application'
+}
+
+def liveAppUrl = System.getenv("APEX_APP_URL") ?: "file:///android_asset/index.html"
+def appVerName = System.getenv("APEX_VERSION_NAME") ?: "9.6.0"
+def appVerCode = (System.getenv("APEX_VERSION_CODE") ?: "900").toInteger()
+
+android {
+    namespace 'com.apex.quantum'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId "com.apex.quantum.binance"
+        minSdk 24
+        targetSdk 34
+        versionCode appVerCode
+        versionName appVerName
+        buildConfigField "String", "APP_URL", "\"${liveAppUrl}\""
+    }
+
+    signingConfigs {
+        release {
+            if (System.getenv("KEYSTORE_PATH")) {
+                storeFile file(System.getenv("KEYSTORE_PATH"))
+                storePassword System.getenv("KEYSTORE_PASSWORD")
+                keyAlias System.getenv("KEY_ALIAS")
+                keyPassword System.getenv("KEY_PASSWORD")
+            }
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+            if (System.getenv("KEYSTORE_PATH")) signingConfig signingConfigs.release
+        }
+    }
+
+    buildFeatures {
+        buildConfig true
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
